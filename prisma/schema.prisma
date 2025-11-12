@@ -1,0 +1,227 @@
+// This is your Prisma schema file
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                String             @id @default(cuid())
+  email             String             @unique
+  name              String?
+  password          String
+  certificationLevel String?          // Open Water, Advanced, Rescue, Divemaster, Instructor
+  certificationNumber String?
+  totalDives        Int               @default(0)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  plannedDives      PlannedDive[]
+  loggedDives       LoggedDive[]
+  equipment         Equipment[]
+  emergencyContacts EmergencyContact[]
+  preferences       UserPreferences?
+
+  @@map("users")
+}
+
+model UserPreferences {
+  id                    String   @id @default(cuid())
+  userId                String   @unique
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  preferredUnits        String   @default("metric") // metric or imperial
+  defaultDepthLimit     Float?
+  defaultBottomTime     Int?
+  aiAssistanceEnabled   Boolean  @default(true)
+  notificationsEnabled  Boolean  @default(true)
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@map("user_preferences")
+}
+
+model PlannedDive {
+  id                  String    @id @default(cuid())
+  userId              String
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  title               String
+  destination         String
+  diveSite            String?
+  plannedDate         DateTime?
+  diveType            String    // recreational, technical, deep, wreck, cave, night
+  maxDepth            Float?
+  plannedDuration     Int?      // minutes
+
+  // Equipment tracking
+  requiredEquipment   Json?     // Array of equipment needed
+  availableEquipment  Json?     // Array of equipment user has
+  missingEquipment    Json?     // Array of equipment to acquire
+
+  // Safety
+  checklist           Json?     // Custom checklist items
+  nearestHyperbaric   Json?     // {name, address, phone, distance, coordinates}
+  emergencyContacts   Json?     // Array of contact IDs to include
+
+  // AI Recommendations
+  aiRecommendations   Json?     // AI-generated suggestions
+
+  // Status
+  status              String    @default("planning") // planning, ready, completed, cancelled
+
+  // Conversion to logged dive
+  loggedDiveId        String?   @unique
+  loggedDive          LoggedDive? @relation(fields: [loggedDiveId], references: [id])
+
+  notes               String?   @db.Text
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@map("planned_dives")
+  @@index([userId])
+  @@index([plannedDate])
+}
+
+model LoggedDive {
+  id                  String    @id @default(cuid())
+  userId              String
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Basic info
+  title               String
+  destination         String
+  diveSite            String
+  diveDate            DateTime
+  diveType            String
+
+  // Dive parameters
+  maxDepth            Float
+  avgDepth            Float?
+  bottomTime          Int       // minutes
+  surfaceInterval     Int?      // minutes (if not first dive of day)
+
+  // Environmental conditions
+  waterTemp           Float?
+  visibility          Float?    // meters
+  current             String?   // none, mild, moderate, strong
+  waveCondition       String?   // calm, choppy, rough
+
+  // Gas and equipment
+  gasType             String?   // Air, Nitrox, Trimix
+  tankPressureStart   Int?      // bar or psi
+  tankPressureEnd     Int?      // bar or psi
+  weightUsed          Float?    // kg or lbs
+  suitType            String?   // wetsuit, drysuit, shorty
+
+  // Observations and experience
+  marineLifeSeen      String?   @db.Text
+  observations        String?   @db.Text
+  rating              Int?      // 1-5 stars
+
+  // Safety
+  buddyName           String?
+  diveGuide           String?
+  incidents           String?   @db.Text
+
+  // Optional: Link to planned dive
+  plannedDiveId       String?   @unique
+  plannedDive         PlannedDive?
+
+  // Photos/media (store URLs or paths)
+  media               Json?     // Array of media URLs
+
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@map("logged_dives")
+  @@index([userId])
+  @@index([diveDate])
+}
+
+model Equipment {
+  id                  String    @id @default(cuid())
+  userId              String
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  category            String    // BCD, Regulator, Mask, Fins, Wetsuit, Computer, etc.
+  name                String
+  brand               String?
+  model               String?
+
+  isAvailable         Boolean   @default(true)
+  condition           String?   // excellent, good, fair, needs_service
+
+  lastServiceDate     DateTime?
+  nextServiceDate     DateTime?
+
+  notes               String?   @db.Text
+
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@map("equipment")
+  @@index([userId])
+  @@index([category])
+}
+
+model EmergencyContact {
+  id                  String    @id @default(cuid())
+  userId              String
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  name                String
+  relationship        String    // family, friend, dive_buddy, instructor
+  phone               String
+  email               String?
+  isPrimary           Boolean   @default(false)
+
+  notes               String?
+
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@map("emergency_contacts")
+  @@index([userId])
+}
+
+model SafetyResource {
+  id                  String    @id @default(cuid())
+
+  type                String    // hyperbaric_chamber, hospital, dive_center, coast_guard
+  name                String
+  address             String
+  city                String
+  country             String
+
+  phone               String?
+  emergencyPhone      String?
+  email               String?
+  website             String?
+
+  // Geolocation
+  latitude            Float
+  longitude           Float
+
+  // Operating hours
+  hours24_7           Boolean   @default(false)
+  operatingHours      Json?     // {monday: "8-17", tuesday: "8-17", ...}
+
+  // Additional info
+  verified            Boolean   @default(false)
+  verifiedDate        DateTime?
+  notes               String?   @db.Text
+
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@map("safety_resources")
+  @@index([type])
+  @@index([latitude, longitude])
+  @@index([city, country])
+}
